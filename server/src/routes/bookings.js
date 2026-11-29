@@ -10,6 +10,7 @@ import { buildAgreement, allItemIds, AGREEMENT_VERSION } from '../agreement.js';
 import { booking as site } from '../config.js';
 import { rateLimit, clientIp } from '../rateLimit.js';
 import { track } from '../visitors.js';
+import { checkOffer } from '../offers.js';
 
 const r = Router();
 
@@ -18,8 +19,10 @@ export const LICENCE_TYPES = ['Full car licence', 'Provisional car licence', 'Mo
 const MOTORCYCLE_OK = ['Motorcycle licence', 'International licence'];
 
 // GET /api/agreement?start=&end=&count= — the wording the customer will sign
-r.get('/agreement', (req, res) => {
-  const q = quote(String(req.query.start || ''), String(req.query.end || ''), req.query.count || 1, new Date(), tripOpts(req.query));
+r.get('/agreement', async (req, res) => {
+  const offer = req.query.offer ? await checkOffer(String(req.query.offer)) : null;
+  const q = quote(String(req.query.start || ''), String(req.query.end || ''), req.query.count || 1, new Date(),
+    { ...tripOpts(req.query), percentOff: offer?.percentOff });
   if (q.error) return res.status(400).json({ error: q.error });
   res.json({ version: AGREEMENT_VERSION, sections: buildAgreement(q) });
 });
@@ -33,14 +36,14 @@ const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : 
 const yesNo = (v) => (v === 'Yes' ? true : v === 'No' ? false : null);
 
 /** Returns { data } or { error } with a customer-friendly message. */
-export function validateBooking(body, now = new Date()) {
+export function validateBooking(body, now = new Date(), percentOff = 0) {
   const b = body || {};
   const raw = Array.isArray(b.bikeIds) ? b.bikeIds : [];
   const bikeIds = [...new Set(raw.map(Number))].sort((x, y) => x - y);
   if (!bikeIds.length || raw.length !== bikeIds.length || bikeIds.some((id) => !Number.isInteger(id) || id < 1)) {
     return { error: 'Please choose your scooters.' };
   }
-  const q = quote(str(b.start, 10), str(b.end, 10), bikeIds.length, now, { delivery: b.delivery === true, collection: b.collection === true });
+  const q = quote(str(b.start, 10), str(b.end, 10), bikeIds.length, now, { delivery: b.delivery === true, collection: b.collection === true, percentOff });
   if (q.error) return { error: q.error };
 
   const d = {
@@ -102,7 +105,8 @@ const MAX_LICENCE_PHOTOS = 10;
 
 // POST /api/bookings — reserves the bike (unpaid, expires) and stores the signed agreement
 r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req, res) => {
-  const v = validateBooking(req.body);
+  const offer = req.body?.offer ? await checkOffer(String(req.body.offer)) : null;
+  const v = validateBooking(req.body, new Date(), offer?.percentOff || 0);
   if (v.error) return res.status(400).json({ error: v.error });
   const d = v.data;
   const q = d.quote;
@@ -146,9 +150,9 @@ r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req
          licence_12_months, at_fault_accidents, accident_details, driving_restrictions, restriction_details,
          start_date, end_date, days, rent_amount, bond_amount, bond_method,
          status, pending_expires_at, agreement, signature_name, signature_date, agreement_signed_at, signer_ip,
-         request_key, delivery, collection, delivery_amount)
+         request_key, delivery, collection, delivery_amount, offer_from, discount_amount)
        values ($30, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-               'pending_payment', now() + ($24 || ' minutes')::interval, $25, $26, $27, $28, $29, $31, $32, $33, $34)
+               'pending_payment', now() + ($24 || ' minutes')::interval, $25, $26, $27, $28, $29, $31, $32, $33, $34, $35, $36)
        returning *`,
       [
         // (riders column = number of scooters)
@@ -159,6 +163,7 @@ r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req
         String(site.pendingHoldMinutes), JSON.stringify(agreement), d.signatureName, d.signatureDate,
         now.toISOString(), clientIp(req), bookingId, d.requestKey,
         q.delivery, q.collection, q.deliveryTotal,
+        q.discount ? offer.fromBookingId : null, q.discount,
       ],
     ))[0];
     for (const bk of bikes) {

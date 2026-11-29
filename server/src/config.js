@@ -72,6 +72,16 @@ export const visitorStats = {
   summaryHour: 20,
 };
 
+export const recovery = {
+  // Someone filled in the booking form and went to payment but didn't pay.
+  // If the hire (rent + delivery) was at least this much, they get one email
+  // with a discount link, and you get an email with their number to call.
+  minAmount: 20000,        // $200
+  percentOff: 15,          // off the rent (not delivery or the bond)
+  sendAfterMinutes: 120,   // after they started the booking
+  validHours: 48,          // how long the discount link works
+};
+
 export const business = {
   name: 'Airlie Scooter Hire',
   phone: '+61 478 393 479',

@@ -5,6 +5,7 @@ import { getPricing } from '../settings.js';
 import { availableBikes, freePerDay, fleetSize, fleetToday } from '../availability.js';
 import { track, sourceFrom } from '../visitors.js';
 import { rateLimit } from '../rateLimit.js';
+import { checkOffer } from '../offers.js';
 
 const r = Router();
 
@@ -46,10 +47,16 @@ r.get('/fleet-today', async (_req, res) => {
 
 // GET /api/availability?start=&end=&count=→ quote + bikes free for the whole period
 r.get('/availability', async (req, res) => {
-  const q = quote(String(req.query.start || ''), String(req.query.end || ''), req.query.count || 1, new Date(), tripOpts(req.query));
+  const offer = req.query.offer ? await checkOffer(String(req.query.offer)) : null;
+  const q = quote(String(req.query.start || ''), String(req.query.end || ''), req.query.count || 1, new Date(),
+    { ...tripOpts(req.query), percentOff: offer?.percentOff });
   if (q.error) return res.status(400).json({ error: q.error });
   const bikes = await availableBikes(q.start, q.end);
-  res.json({ quote: q, bikes, enough: bikes.length >= q.count });
+  res.json({
+    quote: q, bikes, enough: bikes.length >= q.count,
+    offer: offer ? { percentOff: offer.percentOff, expires: offer.expires } : null,
+    offerInvalid: Boolean(req.query.offer && !offer),
+  });
   // Only counts as "saw a price" when the booking page asked (not other callers).
   if (req.query.view === '1') {
     track(req, 'price_seen', { start: q.start, end: q.end, days: q.days, scooters: q.count, amount: q.rent + q.deliveryTotal });

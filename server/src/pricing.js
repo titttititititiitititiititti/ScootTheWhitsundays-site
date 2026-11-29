@@ -43,6 +43,7 @@ export function rentFor(days, p = getPricing()) {
 /**
  * Validates the dates and returns a full quote for `count` scooters, or { error }.
  * opts.delivery / opts.collection: we bring the scooters at the start / collect them at the end.
+ * opts.percentOff: a follow-up discount off the rent (not delivery or the bond).
  */
 export function quote(start, end, count = 1, now = new Date(), opts = {}) {
   count = Number(count);
@@ -60,11 +61,16 @@ export function quote(start, end, count = 1, now = new Date(), opts = {}) {
   const delivery = Boolean(opts.delivery), collection = Boolean(opts.collection);
   const deliveryEach = p.deliveryFee * (Number(delivery) + Number(collection));
   const bondMethod = dayDiff(today, end) <= bond.holdIfReturnWithinDays ? 'hold' : 'charge';
+  const percentOff = Number(opts.percentOff) > 0 ? Math.min(50, Number(opts.percentOff)) : 0;
+  const rentFull = r.rent * count;
+  const discount = Math.round((rentFull * percentOff) / 100);
   return {
     start, end, days, count,
     weeks: r.weeks, extraDays: r.extraDays, perDay: r.perDay,
     rentEach: r.rent,
-    rent: r.rent * count,          // total for all scooters
+    rentFull,                      // total for all scooters, before any discount
+    percentOff, discount,
+    rent: rentFull - discount,     // total for all scooters, after the discount (what is charged)
     bondEach: bond.amount,
     bond: bond.amount * count,     // total for all scooters
     bondMethod,

@@ -35,7 +35,8 @@ export async function bikeNumbersFor(bookingId) {
 export async function createBookingCheckout(b, bikeNumbers) {
   const s = stripe();
   const dates = `${shortDate(b.start_date)} – ${shortDate(b.end_date)}`;
-  const hire = `Scooter hire: ${bikesLabel(bikeNumbers)}, ${b.days} day${b.days === 1 ? '' : 's'}`;
+  const hire = `Scooter hire: ${bikesLabel(bikeNumbers)}, ${b.days} day${b.days === 1 ? '' : 's'}`
+    + (b.discount_amount > 0 ? ` (${money(b.discount_amount)} off)` : '');
   const lineItems = [{
     quantity: 1,
     price_data: {

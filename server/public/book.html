@@ -153,6 +153,13 @@
   .done { text-align: center; padding: 2rem 1.25rem; }
   .done h2 { font-family: 'Fraunces', serif; margin-bottom: 0.5rem; }
   .small { font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; }
+  .offer-banner { background: #e8f5ea; border: 1px solid #2f8a3e; color: #1f5c29; border-radius: 12px; padding: 0.8rem 1rem; margin-bottom: 1rem; font-size: 0.95rem; line-height: 1.4; }
+  .offer-banner b { color: #1f5c29; }
+  .price-row.save span { color: #2f8a3e; font-weight: 600; }
+  .pick-line { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-top: 0.9rem; padding: 0.7rem 0.85rem; border: 1px solid var(--border); border-radius: 10px; font-size: 0.92rem; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--accent-red); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+  .declare { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; line-height: 1.45; }
+  .declare input { width: 1.25rem; height: 1.25rem; margin-top: 0.1rem; flex: none; accent-color: var(--accent-red); }
 </style>
 </head>
 <body>
@@ -165,6 +172,7 @@
 </header>
 
 <main>
+  <div class="offer-banner" id="offerBanner" hidden></div>
   <!-- 1. How many -->
   <section class="card" id="stepCount">
     <h2 class="step-title"><span class="step-num">1</span> How many scooters?</h2>
@@ -195,11 +203,12 @@
     <p class="hint" id="timesHint"></p>
     <div id="datesMsg"></div>
     <div class="price" id="priceBox" hidden></div>
+    <div class="pick-line" id="pickLine" hidden><span id="pickText"></span><button type="button" class="linkish" id="pickChange">Change</button></div>
   </section>
 
   <!-- 3. Bikes -->
   <section class="card" id="stepBike" hidden>
-    <h2 class="step-title"><span class="step-num">3</span> <span id="bikeTitle">Choose your scooter</span></h2>
+    <h2 class="step-title"><span id="bikeTitle">Choose your scooter</span></h2>
     <p class="pick-count" id="pickCount"></p>
     <div class="bikes" id="bikes" aria-label="Available scooters"></div>
     <div id="bikesMsg"></div>
@@ -207,7 +216,7 @@
 
   <!-- 4. Delivery (optional) -->
   <section class="card" id="stepDelivery" hidden>
-    <h2 class="step-title"><span class="step-num">4</span> Pickup &amp; return</h2>
+    <h2 class="step-title"><span class="step-num">3</span> Pickup &amp; return</h2>
     <p class="hint" style="margin:-0.4rem 0 0.8rem">Collect from our carport for free, or we can bring <span class="itThem">the scooter</span> to you and pick <span class="itThem">it</span> up.</p>
     <label class="opt"><input type="checkbox" id="optDelivery"><span><b>Deliver to me</b><small id="optDeliveryPrice"></small></span></label>
     <label class="opt"><input type="checkbox" id="optCollection"><span><b>Pick up from me at the end</b><small id="optCollectionPrice"></small></span></label>
@@ -217,7 +226,7 @@
   <form id="form" novalidate>
   <!-- 4. Details -->
   <section class="card" id="stepDetails" hidden>
-    <h2 class="step-title"><span class="step-num">5</span> Your details</h2>
+    <h2 class="step-title"><span class="step-num">4</span> Your details</h2>
     <p class="hint" id="groupHint" style="margin:-0.4rem 0 0.9rem" hidden>Booking for a group? Enter the details of the person who will be responsible for all the scooters.</p>
     <div class="field"><label class="lbl" for="name">Full legal name *</label><input class="input" id="name" autocomplete="name" required></div>
     <div class="row stack">
@@ -229,17 +238,14 @@
 
     <h3 class="sub">Licence</h3>
     <div class="row stack">
-      <div class="field"><label class="lbl" for="licCountry">Country of issue</label><input class="input" id="licCountry" placeholder="e.g. Australia"></div>
+      <div class="field"><label class="lbl" for="licCountry">Country of issue (optional)</label><input class="input" id="licCountry" placeholder="e.g. Australia"></div>
       <div class="field"><label class="lbl" for="licNumber">Licence number *</label><input class="input" id="licNumber" required></div>
     </div>
     <div class="field">
       <span class="lbl">Licence type *</span>
       <div class="radios" id="licTypes"></div>
     </div>
-    <div class="row stack">
-      <div class="field"><label class="lbl" for="licExpiry">Expiry date</label><input class="input" type="date" id="licExpiry"></div>
-      <div class="field"><label class="lbl" for="lic12m">Held 12+ months? *</label><select class="input" id="lic12m"><option value="">Select…</option><option>Yes</option><option>No</option></select></div>
-    </div>
+    <div class="field"><label class="lbl" for="licExpiry">Expiry date (optional)</label><input class="input" type="date" id="licExpiry"></div>
 
     <h3 class="sub">Licence photos</h3>
     <p class="hint" style="margin:-0.4rem 0 0.7rem">Take a clear photo of the front of <span id="photoWho">your licence</span>. Make sure the name, number and expiry date can be read.</p>
@@ -249,6 +255,13 @@
     <p class="photo-count need" id="photoCount" style="margin-top:0.5rem"></p>
 
     <h3 class="sub">Driving history</h3>
+    <label class="declare"><input type="checkbox" id="declareOk"><span>I've held my licence for 12 months or more, had no at-fault accidents in the past 5 years, and have no driving restrictions or conditions.</span></label>
+    <p class="hint" style="margin-top:0.5rem"><button type="button" class="linkish" id="declareNo">This isn't true for me</button></p>
+    <div id="historyDetails" hidden>
+    <div class="field">
+      <label class="lbl" for="lic12m">Held your licence 12+ months? *</label>
+      <select class="input" id="lic12m"><option value="">Select…</option><option>Yes</option><option>No</option></select>
+    </div>
     <div class="field">
       <label class="lbl" for="accidents">Any at-fault accidents in the past 5 years? *</label>
       <select class="input" id="accidents" data-detail="accidentInfoWrap"><option value="">Select…</option><option>No</option><option>Yes</option></select>
@@ -259,11 +272,12 @@
       <select class="input" id="restrictions" data-detail="restrictionInfoWrap"><option value="">Select…</option><option>No</option><option>Yes</option></select>
     </div>
     <div class="field" id="restrictionInfoWrap" hidden><label class="lbl" for="restrictionInfo">Please explain</label><textarea class="input" id="restrictionInfo"></textarea></div>
+    </div>
   </section>
 
   <!-- 5. Agreement -->
   <section class="card" id="stepAgree" hidden>
-    <h2 class="step-title"><span class="step-num">6</span> Rental agreement</h2>
+    <h2 class="step-title"><span class="step-num">5</span> Rental agreement</h2>
     <button type="button" class="check-all" id="checkAll">Tick all boxes after reading</button>
     <div id="terms"></div>
     <div class="row stack">
@@ -305,6 +319,8 @@
     start: null, end: null,
     quote: null, bikes: [], picked: [], agreementIds: [],
     delivery: false, collection: false,
+    offer: null, offerInfo: null, // follow-up discount link (?offer=…)
+    showBikes: false,             // scooters are picked automatically; "Change" shows the list
   };
   let calSeq = 0, availSeq = 0; // ignore out-of-date responses
 
@@ -326,6 +342,33 @@
     `<label class="radio"><input type="radio" name="licType" value="${t}"> ${LIC_LABELS[t]}</label>`).join('');
   document.querySelectorAll('select[data-detail]').forEach((s) =>
     s.addEventListener('change', () => show($(s.dataset.detail), s.value === 'Yes')));
+
+  // ── Driving history: one tick for the usual answers ──
+  function setHistory(lic12m, accidents, restrictions) {
+    $('lic12m').value = lic12m; $('accidents').value = accidents; $('restrictions').value = restrictions;
+    show($('accidentInfoWrap'), accidents === 'Yes'); show($('restrictionInfoWrap'), restrictions === 'Yes');
+  }
+  $('declareOk').addEventListener('change', (e) => {
+    if (e.target.checked) { setHistory('Yes', 'No', 'No'); show($('historyDetails'), false); }
+    else setHistory('', '', '');
+  });
+  $('declareNo').addEventListener('click', () => {
+    $('declareOk').checked = false; setHistory('', '', '');
+    show($('historyDetails'), true); $('lic12m').focus();
+  });
+
+  // ── Opened from a link (e.g. the follow-up email): dates, count and offer filled in ──
+  const params = new URLSearchParams(location.search);
+  state.offer = params.get('offer') || null;
+  const pStart = params.get('start'), pEnd = params.get('end');
+  const isDate = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+  const fromLink = isDate(pStart) && isDate(pEnd) && pStart >= state.today && pEnd >= pStart;
+  if (fromLink) {
+    state.count = Math.max(1, Math.min(20, parseInt(params.get('count'), 10) || 1));
+    $('optDelivery').checked = params.get('delivery') === '1';
+    $('optCollection').checked = params.get('collection') === '1';
+    state.month = { y: +pStart.slice(0, 4), m: +pStart.slice(5, 7) - 1 };
+  }
 
   // Anonymous visitor count (no cookies or personal details) — see admin → Visitors.
   try {
@@ -488,6 +531,8 @@
           `(Different scooters are booked on different days.) Try ${n > 0 ? plural(n, 'scooter') + ', ' : ''}shorter dates, or call us on 0478 393 479.`);
       }
       setMsg($('datesMsg'), '');
+      state.offerInfo = avail.offer;
+      renderOfferBanner(avail.offerInvalid);
       state.quote = avail.quote;
       state.bikes = avail.bikes;
       // Keep earlier picks that are still free, then top up in order.
@@ -507,10 +552,24 @@
   }
 
   function tripQuery() {
-    return new URLSearchParams({
+    const qs = new URLSearchParams({
       start: state.start, end: state.end, count: state.count,
       delivery: state.delivery ? '1' : '0', collection: state.collection ? '1' : '0',
     });
+    if (state.offer) qs.set('offer', state.offer);
+    return qs;
+  }
+
+  function renderOfferBanner(invalid) {
+    const el = $('offerBanner');
+    if (state.offerInfo) {
+      const ends = new Date(state.offerInfo.expires).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      el.innerHTML = `<b>${state.offerInfo.percentOff}% off applied</b> to your hire. Offer ends ${ends}.`;
+      show(el);
+    } else if (invalid) {
+      el.textContent = 'This discount link has expired or has already been used, so normal prices are shown. Questions? Call us on 0478 393 479.';
+      show(el);
+    } else show(el, false);
   }
 
   // ── 4. Delivery / collection ──
@@ -563,7 +622,8 @@
       : `The bond is charged now and refunded to your card after you return ${many ? 'the scooters' : 'the scooter'}.`;
     $('priceBox').innerHTML = `
       <div class="price-row"><span>Rent per scooter (${line})</span><span>${money(q.rentEach)}</span></div>
-      ${many ? `<div class="price-row"><span>× ${q.count} scooters</span><span>${money(q.rent)}</span></div>` : ''}
+      ${many ? `<div class="price-row"><span>× ${q.count} scooters</span><span>${money(q.rentFull)}</span></div>` : ''}
+      ${q.discount ? `<div class="price-row save"><span>${q.percentOff}% off</span><span>−${money(q.discount)}</span></div>` : ''}
       ${q.deliveryTotal ? `<div class="price-row"><span>${q.delivery && q.collection ? 'Delivery + pick-up' : q.delivery ? 'Delivery' : 'Pick-up at the end'}</span><span>${money(q.deliveryTotal)}</span></div>` : ''}
       ${q.bondMethod === 'hold' ? `
       <div class="price-row total"><span>You pay today</span><span>${money(q.rent + q.deliveryTotal)}</span></div>
@@ -608,6 +668,10 @@
       wrap.appendChild(btn);
     }
   }
+  $('pickChange').addEventListener('click', () => {
+    state.showBikes = true; updateSteps();
+    $('stepBike').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   function togglePick(id) {
     setMsg($('bikesMsg'), '');
     if (state.count === 1) state.picked = [id];
@@ -701,7 +765,15 @@
   function updateSteps() {
     const hasQuote = !!state.quote;
     const ready = hasQuote && state.picked.length === state.count;
-    show($('stepBike'), hasQuote);
+    show($('stepBike'), hasQuote && state.showBikes);
+    show($('pickLine'), hasQuote && !state.showBikes);
+    if (hasQuote) {
+      const chosen = state.bikes.filter((b) => state.picked.includes(b.id));
+      const txt = chosen.map((b) => `Bike ${b.number} (${b.name})`).join(', ');
+      $('pickText').innerHTML = `<strong>Your scooter${chosen.length > 1 ? 's' : ''}:</strong> `;
+      $('pickText').append(txt || 'none chosen');
+      $('pickChange').hidden = state.bikes.length <= state.count;
+    }
     show($('stepDelivery'), hasQuote);
     show($('stepDetails'), hasQuote);
     show($('stepAgree'), hasQuote);
@@ -737,9 +809,13 @@
     else if (!v('name') || !v('dob') || !v('phone') || !v('email')) { problem = 'Please fill in all required details.'; focus = ['name', 'dob', 'phone', 'email'].find((id) => !v(id)); }
     else if (!phoneOk()) { problem = PHONE_MSG; focus = 'phone'; }
     else if ((state.delivery || state.collection) && v('address').length < 5) { problem = 'Please enter the address for delivery / pick-up.'; focus = 'address'; }
-    else if (!v('licNumber') || !licType || !v('lic12m')) { problem = 'Please complete the licence details.'; focus = !v('licNumber') ? 'licNumber' : (!licType ? null : 'lic12m'); }
+    else if (!v('licNumber') || !licType) { problem = 'Please complete the licence details.'; focus = !v('licNumber') ? 'licNumber' : null; }
     else if (state.photos.length < state.count) { problem = state.count > 1 ? `Please add a licence photo for each rider (${state.count} needed).` : 'Please add a photo of your licence.'; focus = 'addPhoto'; }
-    else if (!v('accidents') || !v('restrictions')) { problem = 'Please answer the driving history questions.'; focus = !v('accidents') ? 'accidents' : 'restrictions'; }
+    else if (!v('lic12m') || !v('accidents') || !v('restrictions')) {
+      const ticked = $('historyDetails').hidden;
+      problem = ticked ? 'Please tick the driving history box, or tap "This isn\'t true for me".' : 'Please answer the driving history questions.';
+      focus = ticked ? 'declareOk' : ['lic12m', 'accidents', 'restrictions'].find((id) => !v(id));
+    }
     else if (state.agreementIds.some((id) => !accepted.includes(id))) { problem = 'Please read and tick every box in the rental agreement.'; }
     else if (!v('signatureName')) { problem = 'Please type your full name to sign.'; focus = 'signatureName'; }
     if (problem) {
@@ -766,6 +842,7 @@
           accepted, signatureName: v('signatureName'), signatureDate: v('signatureDate'),
           licencePhotos: state.photos, requestKey: submitKey,
           delivery: state.delivery, collection: state.collection,
+          offer: state.offerInfo ? state.offer : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -798,6 +875,16 @@
 
   renderCount();
   renderCalendar();
+  if (fromLink) {
+    (async () => {
+      try { await ensureRange(pStart, pEnd); } catch {}
+      if (firstShortDay(pStart, pEnd)) return; // not enough free any more: let them pick again
+      state.start = pStart; state.end = pEnd;
+      drawGrid(false); renderSelSummary();
+      await setTrips();
+      loadAvailability();
+    })();
+  }
 })();
 </script>
 </body>

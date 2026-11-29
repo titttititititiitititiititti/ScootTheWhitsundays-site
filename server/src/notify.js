@@ -76,7 +76,7 @@ ${box(`<table role="presentation" cellpadding="0" cellspacing="0" style="font-si
 <p style="margin:16px 0">${button(tripUrl(b), 'Open your trip page')}</p>
 <h3 style="font-size:16px;margin:18px 0 6px">Payment</h3>
 <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px">
-${row('Hire', `${money(b.rent_amount)} paid · ${b.days} day${b.days === 1 ? '' : 's'} · ${h(bikesLabel(bikes.map((x) => x.number)))}`)}
+${row('Hire', `${money(b.rent_amount)} paid${b.discount_amount ? ` (you saved ${money(b.discount_amount)})` : ''} · ${b.days} day${b.days === 1 ? '' : 's'} · ${h(bikesLabel(bikes.map((x) => x.number)))}`)}
 ${b.delivery_amount ? row(tripsLabel(b), `${money(b.delivery_amount)} paid`) : ''}
 ${row('Bond', h(bondLine))}
 </table>
@@ -126,7 +126,7 @@ ${row('Phone', `<a href="tel:${h(b.customer_phone.replace(/\s/g, ''))}" style="c
 ${row('Email', `<a href="mailto:${h(b.customer_email)}" style="color:#c0392b">${h(b.customer_email)}</a>`)}
 ${row('Scooters', h(bikesLabel(nums)) + ` (${bikes.map((x) => h(x.name)).join(', ')})`)}
 ${row('Dates', `${h(longDate(b.start_date))} → ${h(longDate(b.end_date))} · ${b.days} day${b.days === 1 ? '' : 's'}`)}
-${row('Hire paid', money(b.rent_amount))}
+${row('Hire paid', money(b.rent_amount) + (b.discount_amount ? ` <span style="color:#2f8a3e">(after ${money(b.discount_amount)} follow-up discount)</span>` : ''))}
 ${b.delivery || b.collection ? row(tripsLabel(b), `<b>${h(b.customer_address)}</b> · ${money(b.delivery_amount)} paid`) : row('Delivery', 'No — using the carport')}
 ${row('Bond', h(bondLine))}
 ${row('Date of birth', h(b.customer_dob))}
