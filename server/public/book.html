@@ -167,7 +167,7 @@
   <div class="hero-inner">
     <a class="back" href="/">&larr; Airlie Scooter Hire</a>
     <h1>Book your scooters</h1>
-    <p>Choose how many, pick your dates, pay online and collect them from our carport. No waiting for a call back.</p>
+    <p id="heroText">Choose how many and pick your dates, then send us a booking request. We'll call you to confirm.</p>
   </div>
 </header>
 
@@ -233,7 +233,7 @@
       <div class="field"><label class="lbl" for="dob">Date of birth *</label><input class="input" type="date" id="dob" autocomplete="bday" required></div>
       <div class="field"><label class="lbl" for="phone">Mobile number *</label><input class="input" type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="0412 345 678" required><p class="hint field-err" id="phoneErr" hidden></p></div>
     </div>
-    <div class="field"><label class="lbl" for="email">Email *</label><input class="input" type="email" id="email" autocomplete="email" required><p class="hint">Your lockbox code and booking link are sent here.</p></div>
+    <div class="field"><label class="lbl" for="email">Email *</label><input class="input" type="email" id="email" autocomplete="email" required><p class="hint" id="emailHint">We'll email you a copy of your request.</p></div>
     <div class="field"><label class="lbl" for="address" id="addressLbl">Where you're staying</label><input class="input" id="address" placeholder="e.g. Airlie Beach Hotel, Room 12"></div>
 
     <h3 class="sub">Licence</h3>
@@ -284,7 +284,7 @@
       <div class="field"><label class="lbl" for="signatureName">Type your full name to sign *</label><input class="input" id="signatureName" autocomplete="name" required></div>
       <div class="field"><label class="lbl" for="signatureDate">Date signed</label><input class="input" type="date" id="signatureDate" readonly></div>
     </div>
-    <p class="small">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. Payment is handled securely by Stripe.</p>
+    <p class="small">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.<span id="stripeNote" hidden> Payment is handled securely by Stripe.</span></p>
     <div id="submitMsg"></div>
   </section>
   </form>
@@ -295,7 +295,7 @@
 <div class="bar" id="bar" hidden>
   <div class="bar-inner">
     <div class="bar-total" id="barTotal"></div>
-    <button class="btn" id="submitBtn" type="submit" form="form" disabled>Continue to payment</button>
+    <button class="btn" id="submitBtn" type="submit" form="form" disabled>Send booking request</button>
   </div>
 </div>
 
@@ -321,7 +321,18 @@
     delivery: false, collection: false,
     offer: null, offerInfo: null, // follow-up discount link (?offer=…)
     showBikes: false,             // scooters are picked automatically; "Change" shows the list
+    online: false,                // online payment on? (from /api/config) Off = send a request
   };
+  const submitLabel = () => (state.online ? 'Continue to payment' : 'Send booking request');
+  function applyMode() {
+    $('heroText').textContent = state.online
+      ? 'Choose how many, pick your dates, pay online and collect them from our carport. No waiting for a call back.'
+      : "Choose how many and pick your dates, then send us a booking request. We'll call you to confirm.";
+    $('emailHint').textContent = state.online ? 'Your lockbox code and booking link are sent here.' : "We'll email you a copy of your request.";
+    show($('stripeNote'), state.online);
+    $('submitBtn').textContent = submitLabel();
+    if (state.quote) { renderPrice(); updateSteps(); }
+  }
   let calSeq = 0, availSeq = 0; // ignore out-of-date responses
 
   const show = (el, on = true) => { el.hidden = !on; };
@@ -378,6 +389,8 @@
 
   fetch('/api/config').then((r) => r.json()).then((c) => {
     state.fleet = Math.max(1, c.fleetSize || 1);
+    state.online = c.onlinePayment === true;
+    applyMode();
     $('timesHint').textContent = `Pick up from ${c.pickup.fromTime} on your pickup day. Return by ${c.pickup.returnByTime} on your return day.`;
     renderCount();
   }).catch(() => {});
@@ -617,6 +630,18 @@
       ? `${plural(q.weeks, 'week')}${q.extraDays ? ` + ${plural(q.extraDays, 'day')}` : ''}`
       : `${plural(q.days, 'day')} × ${money(q.perDay)}`;
     const many = q.count > 1;
+    if (!state.online) {
+      $('priceBox').innerHTML = `
+      <div class="price-row"><span>Rent per scooter (${line})</span><span>${money(q.rentEach)}</span></div>
+      ${many ? `<div class="price-row"><span>× ${q.count} scooters</span><span>${money(q.rentFull)}</span></div>` : ''}
+      ${q.discount ? `<div class="price-row save"><span>${q.percentOff}% off</span><span>−${money(q.discount)}</span></div>` : ''}
+      ${q.deliveryTotal ? `<div class="price-row"><span>${q.delivery && q.collection ? 'Delivery + pick-up' : q.delivery ? 'Delivery' : 'Pick-up at the end'}</span><span>${money(q.deliveryTotal)}</span></div>` : ''}
+      <div class="price-row total"><span>Total</span><span>${money(q.rent + q.deliveryTotal)}</span></div>
+      <div class="price-row"><span>Plus a refundable bond${many ? ` (${money(q.bondEach)} each)` : ''}</span><span>${money(q.bond)}</span></div>
+      <p class="price-note">Send a request and we'll call you to confirm. Helmets included.</p>`;
+      show($('priceBox'));
+      return;
+    }
     const bondNote = q.bondMethod === 'hold'
       ? ''
       : `The bond is charged now and refunded to your card after you return ${many ? 'the scooters' : 'the scooter'}.`;
@@ -784,7 +809,9 @@
       const nums = state.bikes.filter((b) => state.picked.includes(b.id)).map((b) => b.number);
       const label = nums.length ? (nums.length === 1 ? 'Bike ' : 'Bikes ') + nums.join(', ') : 'No bikes chosen';
       const q = state.quote;
-      $('barTotal').innerHTML = q.bondMethod === 'hold'
+      $('barTotal').innerHTML = !state.online
+        ? `${label} · ${plural(q.days, 'day')}<strong>${money(q.rent + q.deliveryTotal)}</strong>+ ${money(q.bond)} refundable bond`
+        : q.bondMethod === 'hold'
         ? `${label} · ${plural(q.days, 'day')}<strong>${money(q.rent + q.deliveryTotal)}</strong>+ ${money(q.bond)} bond hold (not charged)`
         : `${label} · ${plural(q.days, 'day')}<strong>${money(q.rent + q.deliveryTotal + q.bond)}</strong>incl. ${money(q.bond)} bond`;
     }
@@ -827,7 +854,7 @@
     const sig = JSON.stringify([state.quote.start, state.quote.end, state.picked, v('email'), state.delivery, state.collection]);
     if (sig !== submitSig) { submitSig = sig; submitKey = newKey(); }
     const btn = $('submitBtn');
-    btn.disabled = true; btn.textContent = 'Going to payment…';
+    btn.disabled = true; btn.textContent = state.online ? 'Going to payment…' : 'Sending…';
     setMsg($('submitMsg'), '');
     try {
       const res = await fetch('/api/bookings', {
@@ -857,6 +884,21 @@
         return;
       }
       if (data.checkoutUrl) { window.location.href = data.checkoutUrl; return; }
+      if (data.requested) {
+        ['stepCount', 'stepDates', 'stepBike', 'stepDelivery', 'offerBanner'].forEach((id) => show($(id), false));
+        $('form').hidden = true; show($('bar'), false);
+        const done = $('stepDone');
+        const first = v('name').split(' ')[0];
+        done.innerHTML = `<h2>Request sent!</h2>
+          <p style="margin:0.6rem 0">Thanks <span id="doneName"></span>. We'll call you on <strong id="donePhone"></strong> shortly to confirm your booking.</p>
+          <p class="small">${state.count > 1 ? 'Your scooters are' : 'Your scooter is'} held for you in the meantime, and we've emailed a copy to <strong id="doneEmail"></strong>.</p>
+          <p class="small" style="margin-top:0.6rem"><b>Wrong number?</b> Call or text us on <a href="tel:0478393479">0478 393 479</a>.</p>`;
+        $('doneName').textContent = first; $('donePhone').textContent = v('phone'); $('doneEmail').textContent = v('email');
+        state.quote = null; // keeps the form steps and bottom bar hidden from here on
+        show(done);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       // Until online payment is switched on (next step), show a holding message.
       ['stepCount', 'stepDates', 'stepBike'].forEach((id) => show($(id), false));
       $('form').hidden = true; show($('bar'), false);
@@ -868,7 +910,7 @@
     } catch {
       setMsg($('submitMsg'), 'Could not reach the server. Please check your connection and press Continue again — your scooters stay held for you.');
     } finally {
-      btn.textContent = 'Continue to payment';
+      btn.textContent = submitLabel();
       updateSteps();
     }
   });

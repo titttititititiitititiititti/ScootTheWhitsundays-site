@@ -7,7 +7,8 @@ import { quote, todayLocal, dayDiff, isIsoDate } from '../pricing.js';
 import { tripOpts } from './public.js';
 import { freeBikeIds } from '../availability.js';
 import { buildAgreement, allItemIds, AGREEMENT_VERSION } from '../agreement.js';
-import { booking as site } from '../config.js';
+import { booking as site, onlinePayment } from '../config.js';
+import { sendRequestEmails } from '../notify.js';
 import { rateLimit, clientIp } from '../rateLimit.js';
 import { track } from '../visitors.js';
 import { checkOffer } from '../offers.js';
@@ -152,7 +153,7 @@ r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req
          status, pending_expires_at, agreement, signature_name, signature_date, agreement_signed_at, signer_ip,
          request_key, delivery, collection, delivery_amount, offer_from, discount_amount)
        values ($30, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-               'pending_payment', now() + ($24 || ' minutes')::interval, $25, $26, $27, $28, $29, $31, $32, $33, $34, $35, $36)
+               $37, now() + ($24 || ' minutes')::interval, $25, $26, $27, $28, $29, $31, $32, $33, $34, $35, $36)
        returning *`,
       [
         // (riders column = number of scooters)
@@ -164,6 +165,7 @@ r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req
         now.toISOString(), clientIp(req), bookingId, d.requestKey,
         q.delivery, q.collection, q.deliveryTotal,
         q.discount ? offer.fromBookingId : null, q.discount,
+        onlinePayment() ? 'pending_payment' : 'requested',
       ],
     ))[0];
     for (const bk of bikes) {
@@ -184,6 +186,12 @@ r.post('/bookings', rateLimit({ windowMs: 60 * 60 * 1000, max: 15 }), async (req
   if (result.existing) {
     await deleteBookingFiles(bookingId); // this attempt's copy of the photos isn't needed
     return res.json(await resumeBooking(result.existing));
+  }
+
+  if (!onlinePayment()) {
+    sendRequestEmails(bookingId); // after replying, so the customer isn't kept waiting
+    track(req, 'checkout', { start: q.start, end: q.end, days: q.days, scooters: q.count, amount: q.rent + q.deliveryTotal, bookingId });
+    return res.status(201).json({ bookingId, bikeNumbers: result.bikeNumbers, quote: q, requested: true, phone: d.phone });
   }
 
   let checkoutUrl = null;

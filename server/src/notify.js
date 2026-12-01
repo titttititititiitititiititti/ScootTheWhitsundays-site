@@ -161,6 +161,105 @@ ${row('Signed', `${h(b.signature_name)} on ${h(b.signature_date)}`)}
   };
 }
 
+// ── Booking requests (online payment switched off) ───────────────────────────
+export function ownerRequest(b, bikes, licencePhotoCount) {
+  const nums = bikes.map((x) => x.number);
+  const yn = (v) => (v === true ? 'Yes' : v === false ? 'No' : '—');
+  const total = b.rent_amount + (b.delivery_amount || 0);
+  const tel = b.customer_phone.replace(/\s/g, '');
+  const html = layout('New booking request', `
+<div style="background:#e8f5ea;border:1px solid #2f8a3e;border-radius:10px;padding:10px 12px;margin:0 0 12px;color:#1f5c29">
+<b>Call ${h(b.customer_name.split(' ')[0])} to confirm:</b> <a href="tel:${h(tel)}" style="color:#1f5c29;font-weight:700">${h(b.customer_phone)}</a><br>
+Nothing has been paid. ${nums.length === 1 ? 'The scooter is' : 'The scooters are'} held for them until you confirm or cancel the request in the <a href="${h(baseUrl())}/admin" style="color:#1f5c29">admin page</a>.</div>
+<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:15px">
+${row('Customer', `<b>${h(b.customer_name)}</b>`)}
+${row('Phone', `<a href="tel:${h(tel)}" style="color:#c0392b">${h(b.customer_phone)}</a>`)}
+${row('Email', `<a href="mailto:${h(b.customer_email)}" style="color:#c0392b">${h(b.customer_email)}</a>`)}
+${row('Scooters', h(bikesLabel(nums)) + ` (${bikes.map((x) => h(x.name)).join(', ')})`)}
+${row('Dates', `${h(longDate(b.start_date))} → ${h(longDate(b.end_date))} · ${b.days} day${b.days === 1 ? '' : 's'}`)}
+${row('Price', `<b>${money(total)}</b>${b.delivery_amount ? ` (incl. ${money(b.delivery_amount)} ${h(tripsLabel(b).toLowerCase())})` : ''}${b.discount_amount ? ` after ${money(b.discount_amount)} discount` : ''}`)}
+${row('Bond', `${money(b.bond_amount)} to collect`)}
+${b.delivery || b.collection ? row(tripsLabel(b), `<b>${h(b.customer_address)}</b>`) : row('Staying at', h(b.customer_address || '—'))}
+${row('Date of birth', h(b.customer_dob))}
+${row('Licence', h([b.licence_type, b.licence_number, b.licence_country, b.licence_expiry && `exp ${b.licence_expiry}`].filter(Boolean).join(' · ')))}
+${row('Licence 12m+', yn(b.licence_12_months))}
+${row('At-fault accidents', yn(b.at_fault_accidents) + (b.accident_details ? ` — ${h(b.accident_details)}` : ''))}
+${row('Restrictions', yn(b.driving_restrictions) + (b.restriction_details ? ` — ${h(b.restriction_details)}` : ''))}
+${row('Licence photos', `${licencePhotoCount} uploaded (in the admin page)`)}
+${row('Signed', `${h(b.signature_name)} on ${h(b.signature_date)}`)}
+</table>
+<p style="margin:14px 0 0;font-size:13px;color:#6b4e42">Request ${h(b.id.slice(0, 8))}. Reply to this email to contact the customer.</p>`);
+  const text = [
+    `New booking request: ${b.customer_name}. Call to confirm: ${b.customer_phone}`,
+    `Email: ${b.customer_email}`,
+    `Scooters: ${bikesLabel(nums)}`,
+    `Dates: ${longDate(b.start_date)} → ${longDate(b.end_date)} (${b.days} days)`,
+    `Price: ${money(total)}. Bond: ${money(b.bond_amount)}.`,
+    b.delivery || b.collection ? `${tripsLabel(b)}: ${b.customer_address}` : `Staying at: ${b.customer_address || '—'}`,
+    `Licence: ${b.licence_type} ${b.licence_number}. Photos: ${licencePhotoCount}.`,
+    'Nothing has been paid. Confirm or cancel the request in the admin page.',
+  ].join('\n');
+  return {
+    to: process.env.OWNER_NOTIFY_EMAIL || '(OWNER_NOTIFY_EMAIL not set)',
+    subject: `Booking request: ${b.customer_name} – ${bikesLabel(nums)} – ${shortDate(b.start_date)}–${shortDate(b.end_date)} – ${money(total)}`,
+    html, text,
+    replyTo: b.customer_email,
+    idempotencyKey: `request-owner-${b.id}`,
+  };
+}
+
+export function customerRequestReceived(b, bikes) {
+  const first = b.customer_name.split(' ')[0];
+  const total = b.rent_amount + (b.delivery_amount || 0);
+  const many = bikes.length > 1;
+  const html = layout('Request received', `
+<p style="margin:0 0 12px">Hi ${h(first)}, thanks for your booking request. We'll call you on <b>${h(b.customer_phone)}</b> shortly to confirm everything.</p>
+${box(`<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:15px">
+${row('Scooters', `${bikes.length} × ${h([...new Set(bikes.map((x) => x.name))].join(', '))}`)}
+${row(b.delivery ? 'Delivery' : 'Pickup', `<b>${h(longDate(b.start_date))}</b>`)}
+${row(b.collection ? 'Collection' : 'Return', `<b>${h(longDate(b.end_date))}</b>`)}
+${b.delivery || b.collection ? row('Address', h(b.customer_address)) : ''}
+${row('Price', `${money(total)} for ${b.days} day${b.days === 1 ? '' : 's'}`)}
+${row('Bond', `${money(b.bond_amount)} refundable`)}
+</table>`)}
+<p style="margin:0 0 12px">${many ? 'The scooters are' : 'Your scooter is'} held for you while we get in touch.</p>
+<p style="margin:0">Can't wait? Call or text us on ${h(business.phone)}, or just reply to this email.</p>`);
+  const text = [
+    `Hi ${first}, thanks for your booking request with ${business.name}.`,
+    `We'll call you on ${b.customer_phone} shortly to confirm.`,
+    `${b.delivery ? 'Delivery' : 'Pickup'}: ${longDate(b.start_date)}. ${b.collection ? 'Collection' : 'Return'}: ${longDate(b.end_date)}.`,
+    `Price: ${money(total)} for ${b.days} days, plus a ${money(b.bond_amount)} refundable bond.`,
+    `Questions? Call or text ${business.phone}.`,
+  ].join('\n\n');
+  return {
+    to: b.customer_email,
+    subject: `Booking request received: ${shortDate(b.start_date)}–${shortDate(b.end_date)} | ${business.name}`,
+    html, text,
+    replyTo: process.env.OWNER_NOTIFY_EMAIL || undefined,
+    idempotencyKey: `request-customer-${b.id}`,
+  };
+}
+
+/** Emails the owner (with the customer's number) and the customer when a booking request comes in. Never throws. */
+export async function sendRequestEmails(bookingId) {
+  try {
+    const [b] = await query('select * from bookings where id = $1', [bookingId]);
+    if (!b) return;
+    const bikes = await loadBikes(b.id);
+    const [{ n }] = await query(`select count(*) as n from booking_media where booking_id = $1 and phase = 'licence'`, [b.id]);
+    const results = await Promise.allSettled([
+      ownerWanted() ? sendEmail(ownerRequest(b, bikes, n)) : Promise.resolve(),
+      sendEmail(customerRequestReceived(b, bikes)),
+    ]);
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') console.error(`[email] request ${i ? 'customer' : 'owner'} email for ${b.id} failed: ${r.reason?.message}`);
+    });
+    console.log(`[email] booking request ${b.id}: emails sent`);
+  } catch (err) {
+    console.error(`[email] request ${bookingId}: ${err.message}`);
+  }
+}
+
 // ── "One more step" email when the automatic bond hold didn't go through ─────
 export function bondNeeded(b) {
   const first = b.customer_name.split(' ')[0];

@@ -30,6 +30,11 @@ export const bond = {
 
 export const booking = {
   timezone: 'Australia/Brisbane',
+  // false: the booking page sends you a REQUEST (no payment, no lockbox code). You call
+  //        them, then confirm or cancel it in the admin page. The scooters are held until you do.
+  // true:  customers pay online with Stripe and get the lockbox code straight away.
+  // (The ONLINE_PAYMENT environment variable, 'on' or 'off', overrides this.)
+  onlinePayment: false,
   // An unpaid checkout reserves the bikes for this long, then frees them up.
   // Must be longer than the Stripe payment window below, so a payment can
   // never complete after the bikes have been released to someone else.
@@ -86,3 +91,11 @@ export const business = {
   name: 'Airlie Scooter Hire',
   phone: '+61 478 393 479',
 };
+
+/** Is online payment switched on? (see booking.onlinePayment) */
+export function onlinePayment() {
+  const env = (process.env.ONLINE_PAYMENT || '').toLowerCase();
+  if (env === 'on') return true;
+  if (env === 'off') return false;
+  return booking.onlinePayment;
+}

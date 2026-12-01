@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+process.env.ONLINE_PAYMENT = 'on'; // these tests cover the online-payment flow
 process.env.LOCAL_DB_DIR = ':memory:';
 process.env.DATA_DIR = (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'ash-test-'));
 delete process.env.STRIPE_SECRET_KEY;

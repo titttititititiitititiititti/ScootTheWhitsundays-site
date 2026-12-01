@@ -240,6 +240,7 @@
 
   // ── Bookings ──
   const statusPill = (b) => ({
+    requested: '<span class="pill warn">Request: call them</span>',
     confirmed: '<span class="pill grey">Booked</span>', active: '<span class="pill ok">Out now</span>',
     returned: '<span class="pill ok">Returned</span>', bond_released: '<span class="pill ok">Done</span>',
     awaiting_bond: '<span class="pill bad">Bond not secured</span>',
@@ -253,7 +254,7 @@
       <div class="bk-top">
         <div><div class="bk-name">${esc(b.name)}</div>
           <div class="bk-sub">${esc(bikes)} · ${fmt(b.start)} → ${fmt(b.end)}</div>
-          <div class="bk-sub">${money(b.rent + (b.deliveryAmount || 0))} · videos: ${vids}</div>
+          <div class="bk-sub">${money(b.rent + (b.deliveryAmount || 0))} · ${b.status === 'requested' ? `📞 ${esc(b.phone || '')}` : `videos: ${vids}`}</div>
           ${b.delivery || b.collection ? `<div class="bk-sub">📍 ${esc(b.address || '')}</div>` : ''}</div>
         <div class="bk-pills">${statusPill(b)}${bondPill(b)}${b.delivery ? '<span class="pill lt-pill">🚚 Deliver</span>' : ''}${b.collection ? '<span class="pill lt-pill">🚚 Collect</span>' : ''}</div>
       </div>
@@ -263,9 +264,10 @@
 
   function renderBookings() {
     const t = data.today;
-    const list = data.bookings;
+    const list = data.bookings.filter((b) => b.status !== 'requested');
     const pickups = list.filter((b) => b.start === t);
     const returns = list.filter((b) => b.end === t);
+    const requests = data.bookings.filter((b) => b.status === 'requested');
     const out = list.filter((b) => b.start < t && b.end > t);
     const upcoming = list.filter((b) => b.start > t);
     const past = list.filter((b) => b.end < t).reverse();
@@ -275,7 +277,10 @@
         ${d.phone ? `<br><a class="small" href="tel:${esc(d.phone.replace(/\s/g, ''))}" style="color:var(--red)">${esc(d.phone)}</a>` : ''}</div>
         <button class="btn" data-paid="${d.rentalId}" data-due="${d.dueDate}">Mark paid</button></div>`).join('')}</section>` : '';
     const sec = (title, items, emptyMsg) => `<section class="card"><h2>${title}</h2>${items.length ? items.map(bookingCard).join('') : `<div class="empty">${emptyMsg}</div>`}</section>`;
-    $('view').innerHTML = rentCard +
+    const reqCard = requests.length ? `<section class="card" style="border:2px solid var(--warn)"><h2>Booking requests (${requests.length})</h2>
+      <p class="small muted" style="margin:-0.3rem 0 0.4rem">Call them, then tap the request to confirm or cancel it. The scooters are held until you do.</p>
+      ${requests.map(bookingCard).join('')}</section>` : '';
+    $('view').innerHTML = reqCard + rentCard +
       sec(`Pickups today (${pickups.length})`, pickups, 'No pickups today.') +
       sec(`Returns today (${returns.length})`, returns, 'No returns today.') +
       sec(`Out now (${out.length})`, out, 'Nothing else out.') +
@@ -331,7 +336,20 @@
       </div>
       ${mediaGrid('licence', 'Licence photos')}${mediaGrid('pickup', 'Pickup videos')}${mediaGrid('return', 'Return videos')}
       <div class="actions"><a class="btn ghost" href="tel:${esc(b.phone.replace(/\s/g, ''))}">Call</a><a class="btn ghost" href="sms:${esc(b.phone.replace(/\s/g, ''))}">Text</a></div>
+      ${b.status === 'requested' ? `<div class="actions" style="margin-top:0.5rem"><button class="btn" data-req="confirm">Confirm booking</button><button class="btn ghost" data-req="cancel">Cancel request</button></div>
+      <p class="small muted" style="margin-top:0.4rem">Confirm once you've spoken to them and sorted payment. Cancel frees the scooters.</p>` : ''}
       <p class="small muted" style="margin-top:0.6rem">Releasing or keeping the bond comes in the next update.</p>`;
+    d.querySelectorAll('[data-req]').forEach((btn) => btn.addEventListener('click', () => requestAction(el, btn.dataset.req)));
+  }
+
+  async function requestAction(el, action) {
+    if (action === 'cancel' && !confirm('Cancel this request and free the scooters?')) return;
+    try {
+      await api(`/bookings/${el.dataset.id}/${action}`, { method: 'POST' });
+      toast(action === 'confirm' ? 'Booking confirmed' : 'Request cancelled');
+      open.delete(el.dataset.id);
+      await load();
+    } catch (e) { toast(e.message); }
   }
 
   // ── Scooters ──

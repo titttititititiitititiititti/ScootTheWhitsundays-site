@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+process.env.ONLINE_PAYMENT = 'on'; // these tests cover the online-payment flow
 process.env.LOCAL_DB_DIR = ':memory:';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ash-admin-'));
 process.env.ADMIN_PIN = '1357';

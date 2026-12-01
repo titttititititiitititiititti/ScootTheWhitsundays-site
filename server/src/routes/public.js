@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { pricing, bond, booking } from '../config.js';
+import { pricing, bond, booking, onlinePayment } from '../config.js';
 import { quote, isIsoDate, todayLocal, dayDiff } from '../pricing.js';
 import { getPricing } from '../settings.js';
 import { availableBikes, freePerDay, fleetSize, fleetToday } from '../availability.js';
@@ -23,6 +23,7 @@ r.get('/config', async (_req, res) => {
     bond: { amount: bond.amount, holdIfReturnWithinDays: bond.holdIfReturnWithinDays },
     pickup: { fromTime: booking.pickupFromTime, returnByTime: booking.returnByTime },
     fleetSize: await fleetSize(),
+    onlinePayment: onlinePayment(),
     today: todayLocal(),
   });
 });

@@ -70,7 +70,7 @@ r.get('/overview', async (_req, res) => {
             (select count(*) from booking_media m where m.booking_id = b.id and m.phase = 'pickup') as pickup_media,
             (select count(*) from booking_media m where m.booking_id = b.id and m.phase = 'return') as return_media
        from bookings b
-      where (b.status in ${PAID} or b.status = 'awaiting_bond')
+      where (b.status in ${PAID} or b.status in ('awaiting_bond', 'requested'))
         and b.end_date >= $1::date - 14
       order by b.start_date, b.created_at`, [today]);
   const ltIncome = await query(
@@ -143,6 +143,29 @@ r.get('/visitors', async (req, res) => {
   res.json({ days, ...s, recent });
 });
 
+// POST /bookings/:id/confirm — you've spoken to them and they're booked (paid in person / by transfer).
+// Marked paid so it counts in the Money tab. No lockbox email is sent.
+r.post('/bookings/:id/confirm', async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const rows = await query(
+    `update bookings set status = 'confirmed', paid_at = coalesce(paid_at, now()),
+            confirmation_sent_at = coalesce(confirmation_sent_at, now()), owner_notified_at = coalesce(owner_notified_at, now()),
+            updated_at = now()
+      where id = $1 and status = 'requested' returning id`, [req.params.id]);
+  if (!rows.length) return res.status(400).json({ error: 'Only booking requests can be confirmed.' });
+  res.json({ ok: true });
+});
+
+// POST /bookings/:id/cancel — the request didn't go ahead: frees the scooters.
+r.post('/bookings/:id/cancel', async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const rows = await query(
+    `update bookings set status = 'cancelled', updated_at = now()
+      where id = $1 and status = 'requested' returning id`, [req.params.id]);
+  if (!rows.length) return res.status(400).json({ error: 'Only booking requests can be cancelled here.' });
+  res.json({ ok: true });
+});
+
 r.get('/bookings/:id', async (req, res) => {
   if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const [b] = await query('select * from bookings where id = $1', [req.params.id]);
@@ -153,7 +176,7 @@ r.get('/bookings/:id', async (req, res) => {
     id: b.id, name: b.customer_name, email: b.customer_email, phone: b.customer_phone, dob: b.customer_dob,
     address: b.customer_address, licence: { type: b.licence_type, number: b.licence_number, country: b.licence_country, expiry: b.licence_expiry, over12Months: b.licence_12_months },
     accidents: b.at_fault_accidents, accidentDetails: b.accident_details, restrictions: b.driving_restrictions, restrictionDetails: b.restriction_details,
-    signature: b.signature_name, signedAt: b.agreement_signed_at,
+    signature: b.signature_name, signedAt: b.agreement_signed_at, status: b.status,
     media: media.map((m) => ({ id: m.id, phase: m.phase, bike: m.bike_number, mime: m.mime_type, size: m.size_bytes, at: m.created_at })),
   });
 });

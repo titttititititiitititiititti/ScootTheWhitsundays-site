@@ -4,7 +4,7 @@ import { query } from './db.js';
 // hasn't expired yet. Date ranges are inclusive on both ends, so a bike
 // returned on the 5th can't be picked up by someone else on the 5th.
 const ACTIVE_BOOKING = `
-  (b.status in ('awaiting_bond', 'confirmed', 'active')
+  (b.status in ('requested', 'awaiting_bond', 'confirmed', 'active')
    or (b.status = 'pending_payment' and b.pending_expires_at > now()))`;
 
 // True when bikes.id is booked, blocked in the admin page, or on a long-term rental at any point between $1 and $2.

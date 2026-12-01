@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { query } from './db.js';
 import { sendEmail, escapeHtml as h } from './email.js';
 import { todayLocal } from './pricing.js';
-import { booking as site, visitorStats as cfg } from './config.js';
+import { booking as site, visitorStats as cfg, onlinePayment } from './config.js';
 import { isAdmin } from './adminAuth.js';
 import { clientIp } from './rateLimit.js';
 
@@ -102,11 +102,17 @@ async function visitorDay(day, visitor) {
   return { source, options, outcome, firstAt: events[0]?.at, lastAt: events.at(-1)?.at };
 }
 
-const OUTCOME = {
+const ONLINE_OUTCOME = {
   booked: { label: 'Booked and paid', colour: '#2f7a4b', note: 'You\'ll also get the normal booking email.' },
   payment: { label: 'Went to the payment page but didn\'t pay', colour: '#b3701c', note: 'They saw the full price with the bond and stopped there.' },
   left: { label: 'Saw the price and left', colour: '#8b2a2a', note: 'They didn\'t go on to the payment page.' },
 };
+const REQUEST_OUTCOME = {
+  booked: { label: 'Booked', colour: '#2f7a4b', note: 'You confirmed their request.' },
+  payment: { label: 'Sent a booking request', colour: '#2f7a4b', note: 'You\'ll also get the request email with their number. Give them a call.' },
+  left: { label: 'Saw the price and left', colour: '#8b2a2a', note: 'They didn\'t send a request.' },
+};
+const outcomes = () => (onlinePayment() ? ONLINE_OUTCOME : REQUEST_OUTCOME);
 
 function optionLine(o) {
   return `${fmt(o.start)} → ${fmt(o.end)} · ${plural(o.days, 'day')} · ${plural(o.scooters, 'scooter')} · ${money(o.amount)}`;
@@ -137,7 +143,7 @@ export async function sendPriceAlerts(now = new Date()) {
     if (!claim.length || n >= cfg.maxPriceAlertsPerDay) continue;
     const v = await visitorDay(day, visitor);
     if (!v.options.length) continue;
-    const o = OUTCOME[v.outcome];
+    const o = outcomes()[v.outcome];
     const main = v.options.at(-1);
     const subject = v.outcome === 'booked'
       ? `Price check → booked: ${plural(main.days, 'day')}, ${money(main.amount)}`
@@ -227,8 +233,8 @@ export async function sendDailySummary(now = new Date()) {
     ['Visited the website', f.visit],
     ['Opened the booking page', f.bookOpen],
     ['Saw a price', f.priceSeen],
-    ['Went to payment', f.checkout],
-    ['Booked and paid', f.paid],
+    [onlinePayment() ? 'Went to payment' : 'Sent a request', f.checkout],
+    [onlinePayment() ? 'Booked and paid' : 'Confirmed by you', f.paid],
   ];
   const lostAtPrice = Math.max(0, f.priceSeen - f.checkout);
   try {
@@ -238,7 +244,7 @@ export async function sendDailySummary(now = new Date()) {
       html: `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:15px">
 ${rows.map(([k, v]) => `<tr><td style="padding:6px 0;border-bottom:1px solid #eee">${k}</td><td style="padding:6px 0;border-bottom:1px solid #eee;text-align:right"><b>${v}</b></td></tr>`).join('')}
 </table>
-${f.priceSeen ? `<p style="margin:14px 0 0">${lostAtPrice ? `<b>${plural(lostAtPrice, 'person')}</b> saw a price and didn't go on to payment.` : 'Everyone who saw a price went on to payment.'}</p>` : ''}
+${f.priceSeen ? `<p style="margin:14px 0 0">${lostAtPrice ? `<b>${plural(lostAtPrice, 'person')}</b> saw a price and didn't ${onlinePayment() ? 'go on to payment' : 'send a request'}.` : `Everyone who saw a price ${onlinePayment() ? 'went on to payment' : 'sent a request'}.`}</p>` : ''}
 ${s.sources.length ? `<p style="margin:10px 0 0"><b>Came from:</b> ${s.sources.map((x) => `${h(x.source)} ${x.visitors}`).join(' · ')}</p>` : ''}
 <p style="margin:14px 0 0;font-size:13px;color:#8f7566">Bots and your own visits while logged into admin aren't counted. More detail in the <a href="${baseUrl()}/admin">admin page</a> → Visitors.</p>`,
       text: rows.map(([k, v]) => `${k}: ${v}`).join('\n'),
