@@ -9,6 +9,17 @@ services:
     region: singapore        # closest Render region to Airlie Beach
     branch: self-service-booking   # switch to main once the domain has moved over
     rootDir: server
+    # With rootDir set, Render only redeploys for changes inside server/.
+    # The public site (home page, photos) lives at the repo root, so include it too.
+    buildFilter:
+      paths:
+        - server/**
+        - index.html
+        - privacy.html
+        - robots.txt
+        - sitemap.xml
+        - Static/**
+        - render.yaml
     buildCommand: npm ci
     startCommand: npm run start:render
     healthCheckPath: /api/health
