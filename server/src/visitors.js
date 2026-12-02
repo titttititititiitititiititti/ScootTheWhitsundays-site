@@ -182,7 +182,7 @@ export async function stats(fromDay, toDay) {
        from site_events where day between $1 and $2`, [fromDay, toDay]);
   const [p] = await query(
     `select count(*)::int as paid from bookings
-      where status in ${PAID}
+      where status in ${PAID} and source = 'online'
         and (created_at at time zone '${site.timezone}')::date between $1 and $2`, [fromDay, toDay]);
   const sources = await query(
     `select coalesce(src, 'Direct') as source, count(*)::int as visitors from (

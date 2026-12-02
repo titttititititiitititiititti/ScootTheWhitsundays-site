@@ -1,7 +1,9 @@
 // Admin API (behind the PIN): bookings, scooter availability, prices, income.
 import { Router } from 'express';
 import path from 'node:path';
-import { query } from '../db.js';
+import crypto from 'node:crypto';
+import { query, tx } from '../db.js';
+import { freeBikeIds } from '../availability.js';
 import { todayLocal, isIsoDate } from '../pricing.js';
 import { getPricing, savePricing } from '../settings.js';
 import { uploadsRoot } from '../uploads.js';
@@ -65,7 +67,7 @@ r.get('/overview', async (_req, res) => {
   const bookings = await query(
     `select b.id, b.customer_name, b.customer_phone, b.customer_email, b.start_date, b.end_date, b.days,
             b.status, b.bond_status, b.bond_method, b.rent_amount, b.bond_amount, b.created_at,
-            b.delivery, b.collection, b.delivery_amount, b.customer_address,
+            b.delivery, b.collection, b.delivery_amount, b.customer_address, b.source, b.paid_at,
             (select array_agg(bk.number order by bk.number) from booking_bikes bb join bikes bk on bk.id = bb.bike_id where bb.booking_id = b.id) as bikes,
             (select count(*) from booking_media m where m.booking_id = b.id and m.phase = 'pickup') as pickup_media,
             (select count(*) from booking_media m where m.booking_id = b.id and m.phase = 'return') as return_media
@@ -86,12 +88,14 @@ r.get('/overview', async (_req, res) => {
             coalesce(sum(case when start_date >= $1::date then delivery_amount else 0 end), 0) as this_month
        from bookings where status in ${PAID} and paid_at is not null`, [monthStart]);
   const rentals = await currentRentals(today);
+  const thisWeek = weekIncome(today, bookings, rentals);
   const byBike = new Map(income.map((i) => [i.bike_id, i]));
   const ltByBike = new Map(ltIncome.map((i) => [i.bike_id, i]));
   res.json({
     today,
     pricing: getPricing(),
     delivery: { allTime: deliv.all_time, thisMonth: deliv.this_month },
+    thisWeek,
     longTermWeekly: rentals.filter((x) => !x.end_date && x.start_date <= today).reduce((sum, x) => sum + x.weekly_rate, 0),
     rentDue: rentals.flatMap((x) => x.owed.map((d) => ({
       rentalId: x.id, dueDate: d, amount: x.weekly_rate, renter: x.renter_name, phone: x.renter_phone, bike: x.bike_number,
@@ -129,6 +133,7 @@ r.get('/overview', async (_req, res) => {
       status: b.status, bondStatus: b.bond_status, bondMethod: b.bond_method,
       rent: b.rent_amount, bond: b.bond_amount, pickupMedia: b.pickup_media, returnMedia: b.return_media,
       delivery: b.delivery, collection: b.collection, deliveryAmount: b.delivery_amount, address: b.customer_address,
+      source: b.source, dailyRate: b.days ? Math.round(b.rent_amount / b.days / Math.max(1, (b.bikes || []).length)) : 0,
     })),
   });
 });
@@ -166,6 +171,53 @@ r.post('/bookings/:id/cancel', async (req, res) => {
   res.json({ ok: true });
 });
 
+// POST /bikes/:id/bookings: a booking you took over the phone or in person.
+// Counted as paid (it shows in Money), holds the scooter, sends no emails.
+r.post('/bikes/:id/bookings', async (req, res) => {
+  const id = Number(req.params.id);
+  const body = req.body || {};
+  const name = cleanName(body.name);
+  const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
+  const start = String(body.start || ''), end = String(body.end || '');
+  const rate = dollars(body.dailyRate);
+  if (!name) return res.status(400).json({ error: "Please enter the customer's name." });
+  if (!isIsoDate(start) || !isIsoDate(end)) return res.status(400).json({ error: 'Please choose the dates.' });
+  if (end < start) return res.status(400).json({ error: 'The end date is before the start date.' });
+  if (!Number.isInteger(rate) || rate <= 0 || rate > 100000) return res.status(400).json({ error: 'Please enter the price per day.' });
+  const days = Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000) + 1;
+  if (days > 366) return res.status(400).json({ error: 'That booking is longer than a year. Use "Rent long-term" instead.' });
+  const out = await tx(async (t) => {
+    const [bike] = await t.query('select id, number from bikes where id = $1 for update', [id]);
+    if (!bike) return { status: 404, error: 'Scooter not found.' };
+    const free = await freeBikeIds([id], start, end, t.query);
+    if (!free.length) return { status: 409, error: `Bike ${bike.number} is already booked, on long-term rental or unavailable for some of those dates.` };
+    const [row] = await t.query(
+      `insert into bookings (access_token, scooter_count, customer_name, customer_email, customer_phone,
+              licence_number, licence_type, start_date, end_date, days, rent_amount, bond_amount, bond_method,
+              status, agreement, signature_name, signature_date, agreement_signed_at,
+              paid_at, confirmation_sent_at, owner_notified_at, source)
+       values ($1, 1, $2, '', $3, '', 'Phone booking', $4, $5, $6, $7, 0, 'charge',
+               'confirmed', $8, $2, $9, now(), now(), now(), now(), 'phone') returning id`,
+      [crypto.randomBytes(24).toString('base64url'), name, phone, start, end, days, days * rate,
+       JSON.stringify({ phoneBooking: true, dailyRate: rate }), todayLocal()]);
+    await t.query('insert into booking_bikes (booking_id, bike_id) values ($1, $2)', [row.id, id]);
+    return { id: row.id, days, rent: days * rate, bike: bike.number };
+  });
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  console.log(`[admin] phone booking: Bike ${out.bike}, ${start} to ${end}, $${out.rent / 100}`);
+  res.status(201).json(out);
+});
+
+// POST /bookings/:id/remove: take a phone booking off again (entered by mistake, or it fell through).
+r.post('/bookings/:id/remove', async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const rows = await query(
+    `update bookings set status = 'cancelled', updated_at = now() where id = $1 and source = 'phone' and status <> 'cancelled' returning id`,
+    [req.params.id]);
+  if (!rows.length) return res.status(400).json({ error: 'Only phone bookings can be removed here.' });
+  res.json({ ok: true });
+});
+
 r.get('/bookings/:id', async (req, res) => {
   if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
   const [b] = await query('select * from bookings where id = $1', [req.params.id]);
@@ -176,7 +228,7 @@ r.get('/bookings/:id', async (req, res) => {
     id: b.id, name: b.customer_name, email: b.customer_email, phone: b.customer_phone, dob: b.customer_dob,
     address: b.customer_address, licence: { type: b.licence_type, number: b.licence_number, country: b.licence_country, expiry: b.licence_expiry, over12Months: b.licence_12_months },
     accidents: b.at_fault_accidents, accidentDetails: b.accident_details, restrictions: b.driving_restrictions, restrictionDetails: b.restriction_details,
-    signature: b.signature_name, signedAt: b.agreement_signed_at, status: b.status,
+    signature: b.signature_name, signedAt: b.agreement_signed_at, status: b.status, source: b.source,
     media: media.map((m) => ({ id: m.id, phase: m.phase, bike: m.bike_number, mime: m.mime_type, size: m.size_bytes, at: m.created_at })),
   });
 });
@@ -328,5 +380,30 @@ r.post('/long-term/:id/paid', async (req, res) => {
   if (out.error) return res.status(out.status).json({ error: out.error });
   res.json({ ok: true });
 });
+
+// What this week (Monday to Sunday) brings in: each hire's rent spread over its days,
+// so only the days inside this week count, plus long-term rent for the days it covers.
+// Delivery fees count in the week the hire starts.
+export function weekIncome(today, bookings, rentals) {
+  const dow = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7; // Monday = 0
+  const ms = (d) => Date.parse(String(d).slice(0, 10) + 'T00:00:00Z');
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const from = iso(ms(today) - dow * 86400000), to = iso(ms(today) + (6 - dow) * 86400000);
+  const overlap = (s, e) => {
+    const a = Math.max(ms(s), ms(from)), z = Math.min(e ? ms(e) : ms(to), ms(to));
+    return z < a ? 0 : Math.round((z - a) / 86400000) + 1;
+  };
+  const paid = ['confirmed', 'active', 'returned', 'bond_released'];
+  let hire = 0, delivery = 0, longTerm = 0;
+  for (const b of bookings) {
+    if (!paid.includes(b.status) || !b.paid_at || !b.days) continue;
+    hire += (b.rent_amount / b.days) * overlap(b.start_date, b.end_date);
+    const s = String(b.start_date).slice(0, 10);
+    if (s >= from && s <= to) delivery += b.delivery_amount || 0;
+  }
+  for (const x of rentals) longTerm += (x.weekly_rate / 7) * overlap(x.start_date, x.end_date);
+  const total = Math.round(hire + delivery + longTerm);
+  return { from, to, total, perDay: Math.round(total / 7), hire: Math.round(hire), delivery, longTerm: Math.round(longTerm) };
+}
 
 export default r;

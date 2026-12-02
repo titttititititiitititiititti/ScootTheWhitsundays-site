@@ -166,6 +166,10 @@
   const fmt = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
   const plural = (n, w) => `${n} ${w}${Number(n) === 1 ? '' : 's'}`;
   const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const daysIncl = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000) + 1;
+  // "This week" money box: the total, with the average per day underneath.
+  const weekStat = (w) => `<div class="stat"><small>This week · ${fmt(w.from)} → ${fmt(w.to)}</small><div class="big">${money(w.total)}</div>
+    <small>≈ ${money(w.perDay)} a day</small></div>`;
   let data = null, tab = 'bookings';
   const open = new Set(); // expanded bookings
 
@@ -254,9 +258,9 @@
       <div class="bk-top">
         <div><div class="bk-name">${esc(b.name)}</div>
           <div class="bk-sub">${esc(bikes)} · ${fmt(b.start)} → ${fmt(b.end)}</div>
-          <div class="bk-sub">${money(b.rent + (b.deliveryAmount || 0))} · ${b.status === 'requested' ? `📞 ${esc(b.phone || '')}` : `videos: ${vids}`}</div>
+          <div class="bk-sub">${money(b.rent + (b.deliveryAmount || 0))} · ${b.source === 'phone' ? `${money(b.dailyRate)}/day${b.phone ? ` · 📞 ${esc(b.phone)}` : ''}` : b.status === 'requested' ? `📞 ${esc(b.phone || '')}` : `videos: ${vids}`}</div>
           ${b.delivery || b.collection ? `<div class="bk-sub">📍 ${esc(b.address || '')}</div>` : ''}</div>
-        <div class="bk-pills">${statusPill(b)}${bondPill(b)}${b.delivery ? '<span class="pill lt-pill">🚚 Deliver</span>' : ''}${b.collection ? '<span class="pill lt-pill">🚚 Collect</span>' : ''}</div>
+        <div class="bk-pills">${b.source === 'phone' ? '<span class="pill lt-pill">📞 Phone booking</span>' : ''}${statusPill(b)}${bondPill(b)}${b.delivery ? '<span class="pill lt-pill">🚚 Deliver</span>' : ''}${b.collection ? '<span class="pill lt-pill">🚚 Collect</span>' : ''}</div>
       </div>
       <div class="bk-detail" ${open.has(b.id) ? '' : 'hidden'}><div class="muted small">Loading…</div></div>
     </div>`;
@@ -312,6 +316,17 @@
     let b;
     try { b = await api('/bookings/' + el.dataset.id); } catch (e) { d.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
     const yn = (v) => (v === true ? 'Yes' : v === false ? 'No' : '—');
+    if (b.source === 'phone') {
+      const tel = (b.phone || '').replace(/\s/g, '');
+      d.innerHTML = `<p class="small muted">Booking you added yourself. No emails were sent to the customer.</p>
+        <div class="actions">${tel ? `<a class="btn ghost" href="tel:${esc(tel)}">Call</a><a class="btn ghost" href="sms:${esc(tel)}">Text</a>` : ''}
+          <button class="btn ghost" data-remove style="margin-left:auto">Remove booking</button></div>`;
+      d.querySelector('[data-remove]').addEventListener('click', async () => {
+        if (!confirm(`Remove ${b.name}'s booking? The scooter becomes free for those dates and it comes off the Money tab.`)) return;
+        try { await api(`/bookings/${b.id}/remove`, { method: 'POST' }); toast('Booking removed'); open.delete(b.id); await load(); } catch (e) { toast(e.message); }
+      });
+      return;
+    }
     const mediaGrid = (phase, label) => {
       const items = b.media.filter((m) => m.phase === phase);
       if (!items.length) return `<h3 style="margin-top:0.8rem">${label}</h3><div class="empty">None yet</div>`;
@@ -382,7 +397,8 @@
     const ltCount = data.bikes.filter((s) => s.today.state === 'longterm').length;
     $('view').innerHTML = `
       <section class="card"><div class="row"><div><h2 style="margin:0">${free} of ${plural(data.bikes.length, 'scooter')} free today</h2>
-        <p class="small muted">${ltCount ? `${ltCount} on long-term rental (${money(data.longTermWeekly)}/week). ` : ''}Scooters on long-term rental, in repair or unavailable don't show in online booking.</p></div></div></section>
+        <p class="small muted">${ltCount ? `${ltCount} on long-term rental (${money(data.longTermWeekly)}/week). ` : ''}Scooters on long-term rental, in repair or unavailable don't show in online booking.</p></div></div>
+        <div style="margin-top:0.6rem">${weekStat(data.thisWeek)}</div></section>
       ${data.bikes.map((s) => `
       <section class="card sc" data-id="${s.id}" style="margin-top:0">
         <div class="sc-head">
@@ -393,10 +409,25 @@
         ${s.blocks.map((b) => `<div class="blk"><span><b>${esc(b.reason)}</b><br>${fmt(b.start)} → ${b.end ? fmt(b.end) : 'until you change it'}</span>
           <button data-unblock="${b.id}">Make available</button></div>`).join('')}
         ${s.longTerm ? longTermBox(s.longTerm) : ''}
+        ${data.bookings.filter((b) => b.bikes.includes(s.number) && b.end >= data.today).map((b) => `<div class="blk"><span><b>${esc(b.name)}</b>${b.source === 'phone' ? ' · 📞' : ''}${b.status === 'requested' ? ' · request' : ''}<br>${fmt(b.start)} → ${fmt(b.end)} · ${money(b.rent + (b.deliveryAmount || 0))}</span></div>`).join('')}
         <div class="actions">
-          ${s.longTerm ? '' : '<button class="btn" data-act="lt">Rent long-term</button>'}
+          <button class="btn" data-act="book">Add booking</button>
+          ${s.longTerm ? '' : '<button class="btn quiet" data-act="lt">Rent long-term</button>'}
           <button class="btn ${s.longTerm ? '' : 'quiet'}" data-act="block">${s.longTerm ? 'Repair / unavailable' : 'Unavailable'}</button>
           <button class="btn quiet" data-act="edit">Edit</button>
+        </div>
+        <div class="sub" data-form="book" hidden>
+          <label class="f">Customer's name</label><input class="i" name="bname" maxlength="80" autocomplete="off">
+          <label class="f">Phone (optional)</label><input class="i" name="bphone" inputmode="tel" maxlength="40" autocomplete="off">
+          <div class="grid2">
+            <div><label class="f">From</label><input class="i" type="date" name="bstart" value="${data.today}"></div>
+            <div><label class="f">To (last day)</label><input class="i" type="date" name="bend" value="${addDays(data.today, 1)}"></div>
+          </div>
+          <label class="f">Price per day</label><div class="money-in"><span>$</span><input class="i" name="brate" inputmode="decimal" value="${dlr(data.pricing.dailyRate)}"></div>
+          <p class="small" data-total style="margin-top:0.5rem"></p>
+          <p class="small muted">For bookings you took by phone or in person. It holds the scooter, counts in Money, and no emails go out.</p>
+          <div class="actions"><button class="btn" data-act="saveBook">Save booking</button><button class="btn quiet" data-act="cancel">Cancel</button></div>
+          <div class="err" hidden></div>
         </div>
         <div class="sub" data-form="lt" hidden>
           <label class="f">Renter's name</label><input class="i" name="renter" maxlength="80" autocomplete="off">
@@ -448,6 +479,17 @@
       const form = (n) => card.querySelector(`[data-form="${n}"]`);
       const showErr = (f, m) => { const e = f.querySelector('.err'); e.textContent = m; e.hidden = !m; };
       const endInput = form('block').querySelector('[name=end]'), openBox = form('block').querySelector('[name=open]');
+      const bf = form('book'), bv = (n) => bf.querySelector(`[name=${n}]`).value;
+      const bookTotal = () => {
+        const s0 = bv('bstart'), e0 = bv('bend'), rate = Number(bv('brate'));
+        const ok = s0 && e0 && e0 >= s0 && rate > 0;
+        bf.querySelector('[data-total]').innerHTML = ok ? `${plural(daysIncl(s0, e0), 'day')} × ${money(Math.round(rate * 100))} = <b>${money(Math.round(rate * 100) * daysIncl(s0, e0))}</b>` : '';
+      };
+      bf.addEventListener('input', (e) => {
+        if (e.target.name === 'bstart' && bv('bend') < bv('bstart')) bf.querySelector('[name=bend]').value = bv('bstart');
+        bookTotal();
+      });
+      bookTotal();
       endInput.disabled = openBox.checked;
       openBox.addEventListener('change', () => { endInput.disabled = openBox.checked; if (!openBox.checked && !endInput.value) endInput.value = addDays(data.today, 30); });
       endInput.addEventListener('input', () => { if (endInput.value) openBox.checked = false; });
@@ -460,10 +502,15 @@
         }
         if (e.target.closest('[data-paid]')) return;
         const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
-        const forms = ['block', 'edit', 'lt', 'ltEdit'];
-        const toggle = { block: 'block', edit: 'edit', lt: 'lt', ltEdit: 'ltEdit' }[act];
+        const forms = ['block', 'edit', 'lt', 'ltEdit', 'book'];
+        const toggle = { block: 'block', edit: 'edit', lt: 'lt', ltEdit: 'ltEdit', book: 'book' }[act];
         if (toggle) forms.forEach((n) => { const f = form(n); if (f) f.hidden = n !== toggle || !f.hidden; });
         if (act === 'cancel') forms.forEach((n) => { const f = form(n); if (f) f.hidden = true; });
+        if (act === 'saveBook') {
+          const body = { name: bv('bname'), phone: bv('bphone'), start: bv('bstart'), end: bv('bend'), dailyRate: bv('brate') };
+          try { const r = await api(`/bikes/${id}/bookings`, { method: 'POST', body }); toast(`Booked: ${plural(r.days, 'day')}, ${money(r.rent)}`); await load(); }
+          catch (er) { showErr(bf, er.message); }
+        }
         if (act === 'saveLt') {
           const f = form('lt');
           const body = { renterName: f.querySelector('[name=renter]').value, renterPhone: f.querySelector('[name=phone]').value, weeklyRate: f.querySelector('[name=weekly]').value, start: f.querySelector('[name=start]').value };
@@ -559,18 +606,20 @@
     const ltBikes = data.bikes.filter((b) => b.today.state === 'longterm').length;
     const monthName = new Date(data.today + 'T00:00:00').toLocaleDateString('en-AU', { month: 'long' });
     $('view').innerHTML = `
+      <section class="card">${weekStat(data.thisWeek)}
+        <p class="small muted" style="margin-top:0.3rem">Each hire's rent counts for the days it falls in this week (Monday to Sunday), plus long-term rent and delivery fees.</p></section>
       <section class="card"><div class="grid2">
         <div class="stat"><small>${esc(monthName)}</small><div class="big">${money(month)}</div></div>
         <div class="stat"><small>All time</small><div class="big">${money(total)}</div></div>
       </div>
       <div class="stat" style="margin-top:0.6rem"><small>Long-term rent right now</small><div class="big">${money(data.longTermWeekly)}<span class="small muted" style="font-family:Outfit"> /week</span></div>
         <small>${plural(ltBikes, 'scooter')} on long-term rental</small></div>
-      <p class="small muted" style="margin-top:0.6rem">Online hire rent + long-term rent marked paid + delivery fees (${money(data.delivery.allTime)} all time). Bonds aren't counted.</p></section>
+      <p class="small muted" style="margin-top:0.6rem">Hire rent (online and phone bookings) + long-term rent marked paid + delivery fees (${money(data.delivery.allTime)} all time). Bonds aren't counted.</p></section>
       <section class="card"><h2>Per scooter</h2>
         <table><thead><tr><th>Scooter</th><th class="n">${esc(monthName.slice(0, 3))}</th><th class="n">All time</th></tr></thead><tbody>
         ${rows.map((b) => `<tr><td><b>Bike ${b.number}</b><br><span class="small muted">${esc(b.name)}</span>
           <div class="small muted">${[
-            n(b.income.hires) && `${plural(b.income.hires, 'online hire')} ${money(b.income.allTime)}`,
+            n(b.income.hires) && `${plural(b.income.hires, 'hire')} ${money(b.income.allTime)}`,
             n(b.income.longTermAllTime) && `long-term ${money(b.income.longTermAllTime)} (${plural(b.income.longTermWeeks, 'week')})`,
           ].filter(Boolean).join(' · ') || 'Nothing yet'}</div>
           <div class="barline" style="width:${Math.round((b.all / top) * 100)}%"></div></td>
